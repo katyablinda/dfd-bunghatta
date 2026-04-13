@@ -222,6 +222,15 @@ export const dbColorMap: Record<string, string> = {
   D4: '#f59e0b',
 };
 
+// ===== NODE LAYOUT CONFIG =====
+// DB index map for computing relative positions
+const DB_ORDER = ['D1', 'D2', 'D3', 'D4'];
+const UNIT_ROW1 = ['U1', 'U2', 'U3', 'U4'];
+const UNIT_ROW2 = ['U5', 'U6', 'U7', 'U8'];
+
+// Horizontal centers per column (DB and Unit share same x-centers)
+const COL_X = [180, 580, 980, 1380]; // 4 columns, wider spacing to reduce overlap
+
 // ===== GENERATE REACT FLOW NODES =====
 export function generateNodes() {
   const nodes: Array<{
@@ -231,16 +240,13 @@ export function generateNodes() {
     data: Record<string, unknown>;
   }> = [];
 
-  // Data Store nodes - horizontal row at top
-  const dbStartX = 150;
-  const dbSpacing = 420;
-  const dbY = 50;
-
+  // Data Store nodes - Row at top, one per column
+  const dbY = 60;
   databases.forEach((db, idx) => {
     nodes.push({
       id: db.id,
       type: 'dataStore',
-      position: { x: dbStartX + idx * dbSpacing, y: dbY },
+      position: { x: COL_X[idx], y: dbY },
       data: {
         id: db.id,
         name: db.shortName,
@@ -253,21 +259,16 @@ export function generateNodes() {
     });
   });
 
-  // Process nodes - Row 1: U1-U4
-  const row1Units = ['U1', 'U2', 'U3', 'U4'];
-  const row1Y = 280;
-  const row1StartX = 80;
-  const row1Spacing = 420;
-
-  row1Units.forEach((uid, idx) => {
+  // Process nodes - Row 1: U1-U4 (aligned with DB columns)
+  const row1Y = 320;
+  UNIT_ROW1.forEach((uid, idx) => {
     const unit = units.find(u => u.id === uid)!;
     const activities = unitActivities[uid];
     const connectedDbs = Object.keys(activities);
-
     nodes.push({
       id: uid,
       type: 'process',
-      position: { x: row1StartX + idx * row1Spacing, y: row1Y },
+      position: { x: COL_X[idx], y: row1Y },
       data: {
         id: uid,
         name: unit.name,
@@ -280,21 +281,16 @@ export function generateNodes() {
     });
   });
 
-  // Process nodes - Row 2: U5-U8
-  const row2Units = ['U5', 'U6', 'U7', 'U8'];
-  const row2Y = 620;
-  const row2StartX = 80;
-  const row2Spacing = 420;
-
-  row2Units.forEach((uid, idx) => {
+  // Process nodes - Row 2: U5-U8 (aligned with DB columns)
+  const row2Y = 720;
+  UNIT_ROW2.forEach((uid, idx) => {
     const unit = units.find(u => u.id === uid)!;
     const activities = unitActivities[uid];
     const connectedDbs = Object.keys(activities);
-
     nodes.push({
       id: uid,
       type: 'process',
-      position: { x: row2StartX + idx * row2Spacing, y: row2Y },
+      position: { x: COL_X[idx], y: row2Y },
       data: {
         id: uid,
         name: unit.name,
@@ -310,53 +306,140 @@ export function generateNodes() {
   return nodes;
 }
 
+// ===== HELPERS =====
+function getUnitCol(unitId: string): number {
+  const r1 = UNIT_ROW1.indexOf(unitId);
+  if (r1 !== -1) return r1;
+  const r2 = UNIT_ROW2.indexOf(unitId);
+  return r2 !== -1 ? r2 : 0;
+}
+
+function getUnitRow(unitId: string): 1 | 2 {
+  return UNIT_ROW1.includes(unitId) ? 1 : 2;
+}
+
 // ===== GENERATE REACT FLOW EDGES =====
 export function generateEdges() {
   const edges: Array<Record<string, unknown>> = [];
 
-  // DB -> Unit edges
+  // ── DB → Unit edges ──
+  // For each DB, collect which units connect to it and spread handles horizontally
+  // so multiple arrows from/to the same DB don't overlap.
+
+  // Group connections: dbId -> list of unitIds
+  const dbToUnits: Record<string, string[]> = {};
+  DB_ORDER.forEach(dbId => { dbToUnits[dbId] = []; });
+  Object.entries(unitActivities).forEach(([unitId, dbActivities]) => {
+    Object.keys(dbActivities).forEach(dbId => {
+      if (dbToUnits[dbId]) dbToUnits[dbId].push(unitId);
+    });
+  });
+
   Object.entries(unitActivities).forEach(([unitId, dbActivities]) => {
     Object.entries(dbActivities).forEach(([dbId, activities]) => {
       const db = databases.find(d => d.id === dbId)!;
       const unit = units.find(u => u.id === unitId)!;
 
-      const edgeId = `${dbId}-${unitId}`;
-      const label = activities.slice(0, 2).join(', ') + (activities.length > 2 ? ` (+${activities.length - 2})` : '');
+      const dbIdx = DB_ORDER.indexOf(dbId);         // 0-3
+      const unitCol = getUnitCol(unitId);            // 0-3
+
+      // Compute a small horizontal offset so edges that share the same
+      // source DB node fan out and don't pile on top of each other.
+      const siblingsOfDb = dbToUnits[dbId];          // all units connected to this DB
+      const siblingIdx = siblingsOfDb.indexOf(unitId);
+      const siblingCount = siblingsOfDb.length;
+      // Spread from -0.3 to +0.3 of node width around center
+      const spreadFraction = siblingCount > 1
+        ? (siblingIdx / (siblingCount - 1)) - 0.5
+        : 0;
+
+      // Is the unit directly below (same column) or to the side?
+      const sameCol = dbIdx === unitCol;
+
+      // Use bezier with explicit offsets for non-same-column connections
+      const edgeType = sameCol ? 'smoothstep' : 'bezier';
 
       edges.push({
-        id: edgeId,
+        id: `${dbId}-${unitId}`,
         source: dbId,
         target: unitId,
-        type: 'smoothstep',
+        type: edgeType,
         animated: false,
-        label,
-        style: { stroke: db.color, strokeWidth: 1.8 },
-        labelStyle: { fontSize: 9, fontFamily: 'var(--font-sans)', fontWeight: 500, fill: 'hsl(var(--muted-foreground))' },
-        labelBgStyle: { fill: 'hsl(var(--card))', stroke: 'hsl(var(--border))', strokeWidth: 0.5, rx: 4, ry: 4, opacity: 0.95 },
-        labelBgPadding: [6, 4] as [number, number],
+        // pathOptions only applies to smoothstep/step
+        ...(edgeType === 'smoothstep' ? { pathOptions: { offset: Math.round(spreadFraction * 60) } } : {}),
+        style: { stroke: db.color, strokeWidth: 2 },
         markerEnd: { type: 'arrowclosed', color: db.color, width: 16, height: 12 },
         data: { dbId, unitId, activities, dbName: db.shortName, unitName: unit.name },
       });
     });
   });
 
-  // Cross-unit edges
-  crossUnitFlows.forEach((flow) => {
+  // ── Cross-unit edges ──
+  // Give each flow a unique bend so same-source or same-target flows
+  // don't collapse into one line.
+  crossUnitFlows.forEach((flow, flowIdx) => {
     const fromUnit = units.find(u => u.id === flow.from)!;
     const toUnit = units.find(u => u.id === flow.to)!;
+
+    const fromRow = getUnitRow(flow.from);
+    const toRow = getUnitRow(flow.to);
+
+    // Count how many cross flows share the same from→to row pair
+    // to stagger them with different curvatures.
+    const peerFlows = crossUnitFlows.filter(f =>
+      getUnitRow(f.from) === fromRow && getUnitRow(f.to) === toRow
+    );
+    const peerIdx = peerFlows.indexOf(flow);
+    const peerCount = peerFlows.length;
+
+    // Base curvature: vary between 0.15 and 0.55 per peer
+    const curvature = peerCount > 1
+      ? 0.15 + (peerIdx / (peerCount - 1)) * 0.4
+      : 0.3 + (flowIdx % 3) * 0.1;
+
+    // Within-row (same row): use curved bezier
+    // Cross-row: use smoothstep for clarity
+    const sameRow = fromRow === toRow;
+
+    // Color: derive a soft hue from both unit colors for the flow
+    const crossColors = [
+      '#94a3b8', '#a78bfa', '#34d399', '#fb923c',
+      '#f472b6', '#38bdf8', '#a3e635', '#fbbf24',
+      '#c084fc', '#4ade80',
+    ];
+    const strokeColor = crossColors[flowIdx % crossColors.length];
 
     edges.push({
       id: `cross-${flow.from}-${flow.to}`,
       source: flow.from,
       target: flow.to,
-      type: 'smoothstep',
+      type: sameRow ? 'bezier' : 'smoothstep',
       animated: true,
       label: flow.label,
-      style: { stroke: '#94a3b8', strokeWidth: 1.5, strokeDasharray: '6 3' },
-      labelStyle: { fontSize: 9, fontFamily: 'var(--font-sans)', fontWeight: 500, fill: '#94a3b8' },
-      labelBgStyle: { fill: 'hsl(var(--card))', stroke: 'hsl(var(--border))', strokeWidth: 0.5, rx: 4, ry: 4, opacity: 0.95 },
+      ...(sameRow ? { pathOptions: { curvature } } : {
+        pathOptions: { offset: 20 + peerIdx * 30 },
+      }),
+      style: {
+        stroke: strokeColor,
+        strokeWidth: 1.8,
+        strokeDasharray: '7 3',
+      },
+      labelStyle: {
+        fontSize: 9,
+        fontFamily: 'var(--font-sans)',
+        fontWeight: 600,
+        fill: strokeColor,
+      },
+      labelBgStyle: {
+        fill: 'hsl(var(--card))',
+        stroke: strokeColor,
+        strokeWidth: 0.8,
+        rx: 4,
+        ry: 4,
+        opacity: 0.97,
+      },
       labelBgPadding: [6, 4] as [number, number],
-      markerEnd: { type: 'arrowclosed', color: '#94a3b8', width: 14, height: 10 },
+      markerEnd: { type: 'arrowclosed', color: strokeColor, width: 14, height: 10 },
       data: {
         from: flow.from,
         to: flow.to,

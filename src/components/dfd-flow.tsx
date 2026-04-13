@@ -166,10 +166,10 @@ export default function DFDFlow() {
             onPaneClick={onPaneClick}
             nodeTypes={nodeTypes}
             fitView
-            fitViewOptions={{ padding: 0.2 }}
-            minZoom={0.3}
+            fitViewOptions={{ padding: 0.12 }}
+            minZoom={0.15}
             maxZoom={2}
-            defaultEdgeOptions={{ type: 'smoothstep' }}
+            defaultEdgeOptions={{ type: 'bezier' }}
           >
             <Background
               variant={BackgroundVariant.Dots}

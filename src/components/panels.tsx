@@ -120,8 +120,8 @@ export function DetailPanel({
     );
 
     return (
-      <Card className="absolute top-4 right-4 z-10 w-[340px] shadow-xl border-border/80 animate-in slide-in-from-right-2 duration-300">
-        <CardHeader className="pb-3 relative">
+      <Card className="absolute top-4 right-4 z-10 w-[340px] max-h-[calc(100vh-32px)] shadow-xl border-border/80 animate-in slide-in-from-right-2 duration-300 flex flex-col">
+        <CardHeader className="pb-3 relative shrink-0">
           <Button variant="ghost" size="icon" className="absolute top-3 right-3 h-7 w-7" onClick={onClose}>
             <X className="h-4 w-4" />
           </Button>
@@ -133,9 +133,9 @@ export function DetailPanel({
             <p className="text-xs text-muted-foreground font-mono mt-0.5">{unit.id as string} — Process</p>
           </div>
         </CardHeader>
-        <Separator />
-        <ScrollArea className="max-h-[calc(100vh-200px)]">
-          <CardContent className="pt-4 space-y-4">
+        <Separator className="shrink-0" />
+        <div className="overflow-y-auto flex-1 min-h-0">
+          <CardContent className="pt-4 space-y-4 pb-6">
             {Object.entries(activities).map(([dbId, acts]) => {
               const db = databases.find(d => d.id === dbId);
               return (
@@ -181,7 +181,7 @@ export function DetailPanel({
               </>
             )}
           </CardContent>
-        </ScrollArea>
+        </div>
       </Card>
     );
   }
